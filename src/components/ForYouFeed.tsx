@@ -51,8 +51,12 @@ interface ForYouFeedProps {
   onAddComment: (videoId: string, text: string) => void;
   onShareVideo: (videoId: string) => void;
   onShareToRecipient?: (recipient: ShareRecipient, video: VideoPost, note: string) => void;
-  onOpenAuthorProfile?: (authorId: string) => void;
+  onOpenAuthorProfile?: (video: VideoPost) => void;
   onLoadMore?: () => void;
+  onVideoFailed?: (videoId: string) => void;
+  onVideoViewed?: (video: VideoPost) => void;
+  isLoadingFeed?: boolean;
+  onRefreshFeed?: () => void;
 }
 
 export function ForYouFeed({
@@ -67,11 +71,16 @@ export function ForYouFeed({
   onAddComment,
   onShareVideo,
   onShareToRecipient,
+  onOpenAuthorProfile,
   onLoadMore,
+  onVideoFailed,
+  onVideoViewed,
+  isLoadingFeed = false,
+  onRefreshFeed,
 }: ForYouFeedProps) {
   const safeInitial = Math.max(0, Math.min(Math.max(0, videos.length - 1), initialIndex));
   const [activeIndex, setActiveIndex] = useState(safeInitial);
-  const [autoScroll, setAutoScroll] = useState(false);
+  const [autoScroll, setAutoScroll] = useState(true);
   const [expandedCaption, setExpandedCaption] = useState<Record<string, boolean>>({});
   const [commentsVideoId, setCommentsVideoId] = useState<string | null>(null);
   const [shareVideoId, setShareVideoId] = useState<string | null>(null);
@@ -131,6 +140,17 @@ export function ForYouFeed({
       onLoadMore();
     }
   }, [activeIndex, videos.length, onLoadMore]);
+
+  // Mark active video as viewed after 1.2s so previously seen videos never repeat
+  useEffect(() => {
+    if (!onVideoViewed) return;
+    const current = videos[activeIndex];
+    if (!current) return;
+    const timer = window.setTimeout(() => {
+      onVideoViewed(current);
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [activeIndex, videos, onVideoViewed]);
 
   const scrollToIndex = (nextIdx: number) => {
     const container = containerRef.current;
@@ -236,13 +256,31 @@ export function ForYouFeed({
 
   if (videos.length === 0) {
     return (
-      <div className="w-full h-[calc(100dvh-3.5rem)] md:h-screen shrink-0 flex flex-col items-center justify-center p-6 text-center bg-zinc-50 dark:bg-black">
-        <p className="font-display font-bold text-lg text-zinc-900 dark:text-white">
-          No videos in this feed yet
-        </p>
-        <p className="text-sm text-zinc-500 mt-1 max-w-sm">
-          Follow creators from Friends or Explore to populate your Following feed.
-        </p>
+      <div className="w-full h-[calc(100dvh-3.5rem)] md:h-screen shrink-0 flex flex-col items-center justify-center p-6 text-center bg-black text-white gap-4">
+        <img
+          src="/asad-logo.png"
+          alt="Asad TikTok"
+          className="w-20 h-20 rounded-2xl object-cover shadow-xl border border-white/10"
+        />
+        <div className="space-y-1.5">
+          <p className="font-display font-bold text-lg">
+            {isLoadingFeed ? 'Loading new TikToks...' : 'No videos loaded yet'}
+          </p>
+          <p className="text-xs text-zinc-400 max-w-xs">
+            {isLoadingFeed
+              ? 'Duniya bhar ki taza aur nayi TikTok videos load ho rahi hain.'
+              : 'Follow creators ya neeche button daba kar nayi TikTok videos load karein.'}
+          </p>
+        </div>
+        {onRefreshFeed && !isLoadingFeed && (
+          <button
+            type="button"
+            onClick={onRefreshFeed}
+            className="px-5 py-2.5 rounded-full bg-[#FE2C55] hover:bg-[#e8254b] text-white text-xs font-semibold transition-colors"
+          >
+            Load New TikToks
+          </button>
+        )}
       </div>
     );
   }
@@ -283,13 +321,18 @@ export function ForYouFeed({
                     tiktokVideoId={video.tiktokVideoId}
                     tiktokShareUrl={video.tiktokShareUrl}
                     onEnded={() => {
-                      if (autoScroll && idx + 1 < videos.length) {
-                        scrollToIndex(idx + 1);
+                      if (autoScroll) {
+                        if (idx + 1 < videos.length) {
+                          scrollToIndex(idx + 1);
+                        } else if (onLoadMore) {
+                          onLoadMore();
+                        }
                       }
                     }}
                     onDoubleTapLike={() => {
                       if (!video.isLiked) onToggleLike(video.id);
                     }}
+                    onMediaError={() => onVideoFailed?.(video.id)}
                   />
 
                   {/* Bottom-Left Creator & Caption Overlay */}
@@ -302,9 +345,16 @@ export function ForYouFeed({
                       )}
 
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-display font-bold text-[15px] text-white drop-shadow">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenAuthorProfile?.(video);
+                          }}
+                          className="font-display font-bold text-[15px] text-white drop-shadow hover:underline text-left"
+                        >
                           {video.authorName}
-                        </span>
+                        </button>
                         {video.authorVerified && <VerifiedBadge />}
                         <button
                           type="button"
@@ -362,6 +412,7 @@ export function ForYouFeed({
                       onOpenComments={() => setCommentsVideoId(video.id)}
                       onToggleBookmark={onToggleBookmark}
                       onOpenShare={() => setShareVideoId(video.id)}
+                      onOpenAuthorProfile={onOpenAuthorProfile}
                     />
                   </div>
                 </div>
@@ -375,6 +426,7 @@ export function ForYouFeed({
                     onOpenComments={() => setCommentsVideoId(video.id)}
                     onToggleBookmark={onToggleBookmark}
                     onOpenShare={() => setShareVideoId(video.id)}
+                    onOpenAuthorProfile={onOpenAuthorProfile}
                     desktop
                   />
                 </div>
@@ -690,6 +742,7 @@ function ActionRail({
   onOpenComments,
   onToggleBookmark,
   onOpenShare,
+  onOpenAuthorProfile,
   desktop = false,
 }: {
   video: VideoPost;
@@ -698,6 +751,7 @@ function ActionRail({
   onOpenComments: () => void;
   onToggleBookmark: (videoId: string) => void;
   onOpenShare: () => void;
+  onOpenAuthorProfile?: (video: VideoPost) => void;
   desktop?: boolean;
 }) {
   const btnBg = desktop
@@ -708,12 +762,22 @@ function ActionRail({
     <>
       {/* Avatar + Quick Follow */}
       <div className="relative mb-2">
-        <UserAvatar
-          initials={video.authorInitials}
-          gradient={video.authorAvatarBg}
-          imageUrl={video.authorAvatarImage}
-          size="md"
-        />
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenAuthorProfile?.(video);
+          }}
+          aria-label={`Open @${video.authorUsername} profile`}
+          className="block rounded-full cursor-pointer ring-2 ring-white/25 hover:ring-white transition-all focus:outline-none"
+        >
+          <UserAvatar
+            initials={video.authorInitials}
+            gradient={video.authorAvatarBg}
+            imageUrl={video.authorAvatarImage}
+            size="md"
+          />
+        </button>
         <button
           type="button"
           onClick={(e) => {

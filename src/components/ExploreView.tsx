@@ -18,6 +18,8 @@ interface ExploreViewProps {
   onAddComment: (videoId: string, text: string) => void;
   onShareVideo: (videoId: string) => void;
   onQuickImportTikTok?: (input: string) => Promise<void>;
+  onOpenSearchedCreator?: (query: string) => void;
+  isResolvingSearch?: boolean;
   onLoadMore?: () => void;
 }
 
@@ -33,6 +35,8 @@ export function ExploreView({
   onAddComment,
   onShareVideo,
   onQuickImportTikTok,
+  onOpenSearchedCreator,
+  isResolvingSearch = false,
   onLoadMore,
 }: ExploreViewProps) {
   const [selectedCategory, setSelectedCategory] = useState('All');
@@ -139,31 +143,56 @@ export function ExploreView({
         </div>
       )}
 
-      {/* Active search chip if searching */}
+      {/* Active search chip + Open TikTok ID button */}
       {searchQuery.trim() && (
-        <div className="px-4 md:px-6 pt-4 flex items-center justify-between">
-          <p className="text-sm text-zinc-500">
-            Showing results for <span className="font-semibold text-zinc-900 dark:text-white">“{searchQuery}”</span>
-          </p>
-          <button
-            type="button"
-            onClick={() => onSearchChange('')}
-            className="text-xs font-semibold text-[#FE2C55] hover:underline"
-          >
-            Clear search
-          </button>
+        <div className="px-4 md:px-6 pt-4 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <p className="text-sm text-zinc-500">
+              Showing results for <span className="font-semibold text-zinc-900 dark:text-white">“{searchQuery}”</span>
+            </p>
+            <button
+              type="button"
+              onClick={() => onSearchChange('')}
+              className="text-xs font-semibold text-[#FE2C55] hover:underline"
+            >
+              Clear search
+            </button>
+          </div>
+          {onOpenSearchedCreator && (
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+              <div className="min-w-0">
+                <p className="text-sm font-display font-bold truncate">
+                  Open TikTok ID: {searchQuery.trim().startsWith('@') || /^https?:\/\//i.test(searchQuery.trim()) ? searchQuery.trim() : `@${searchQuery.trim().replace(/\s+/g, '')}`}
+                </p>
+                <p className="text-xs text-zinc-500">
+                  Kisi bhi doosre TikTok creator ki ID ya video link yahan seedha kholein.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isResolvingSearch}
+                onClick={() => onOpenSearchedCreator(searchQuery.trim())}
+                className="h-9 px-4 rounded-lg bg-[#FE2C55] hover:bg-[#e8254b] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 shrink-0"
+              >
+                {isResolvingSearch && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Open ID</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
 
       {/* Responsive Multi-Column Video Card Grid */}
       <div className="p-4 md:p-6">
         {filtered.length === 0 ? (
-          <div className="py-24 flex flex-col items-center justify-center text-center">
-            <Search className="w-10 h-10 text-zinc-400 mb-3" />
-            <p className="font-display font-bold text-base">No matching videos</p>
-            <p className="text-sm text-zinc-500 mt-1">
-              Try another category or clear your search filter.
-            </p>
+          <div className="py-20 flex flex-col items-center justify-center text-center gap-3">
+            <Search className="w-10 h-10 text-zinc-400" />
+            <div>
+              <p className="font-display font-bold text-base">No local videos matched</p>
+              <p className="text-sm text-zinc-500 mt-1">
+                Upar “Open ID” dabayein taake is TikTok ID ya link ko direct khola ja sake.
+              </p>
+            </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 md:gap-5">

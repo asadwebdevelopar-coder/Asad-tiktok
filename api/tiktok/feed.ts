@@ -34,7 +34,16 @@ interface FeedVideoItem {
 }
 
 const feedCache = new Map<string, CachedFeed>();
-const FEED_CACHE_TTL_MS = 8 * 60 * 1000;
+const FEED_CACHE_TTL_MS = 90 * 1000;
+
+function shuffleVideos<T>(items: T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
 
 function sanitizeHttpsUrl(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined;
@@ -59,10 +68,16 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const rawRegion = (url.searchParams.get('region') || 'PK').toUpperCase();
   const region = ALLOWED_REGIONS.has(rawRegion) ? rawRegion : 'PK';
+  const forceFresh = url.searchParams.get('fresh') === '1';
 
   const cached = feedCache.get(region);
-  if (cached && Date.now() - cached.fetchedAt < FEED_CACHE_TTL_MS && cached.videos.length > 0) {
-    return Response.json({ region, videos: cached.videos });
+  if (
+    !forceFresh &&
+    cached &&
+    Date.now() - cached.fetchedAt < FEED_CACHE_TTL_MS &&
+    cached.videos.length > 0
+  ) {
+    return Response.json({ region, videos: shuffleVideos(cached.videos) });
   }
 
   try {
@@ -168,12 +183,13 @@ export async function GET(request: Request) {
       });
     }
 
-    if (videos.length > 0) {
-      feedCache.set(region, { fetchedAt: Date.now(), videos });
+    const shuffled = shuffleVideos(videos);
+    if (shuffled.length > 0) {
+      feedCache.set(region, { fetchedAt: Date.now(), videos: shuffled });
     }
 
-    return Response.json({ region, videos });
+    return Response.json({ region, videos: shuffled });
   } catch {
-    return Response.json({ region, videos: cached?.videos || [] });
+    return Response.json({ region, videos: shuffleVideos(cached?.videos || []) });
   }
 }

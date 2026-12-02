@@ -5,6 +5,7 @@ export type MainRoute =
   | 'friends'
   | 'live'
   | 'profile'
+  | 'creator'
   | 'studio'
   | 'settings'
   | 'promote'

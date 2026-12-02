@@ -372,6 +372,7 @@ export function VideoScenePlayer({
   onToggleAutoScroll,
   onEnded,
   onDoubleTapLike,
+  onMediaError,
   compact = false,
   tiktokVideoId,
   tiktokShareUrl,
@@ -389,6 +390,7 @@ export function VideoScenePlayer({
   onToggleAutoScroll?: () => void;
   onEnded?: () => void;
   onDoubleTapLike?: () => void;
+  onMediaError?: () => void;
   compact?: boolean;
   tiktokVideoId?: string;
   tiktokShareUrl?: string;
@@ -550,7 +552,10 @@ export function VideoScenePlayer({
       vid.playbackRate = speed;
       const playPromise = vid.play();
       if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(() => {});
+        playPromise.catch(() => {
+          vid.muted = true;
+          vid.play().catch(() => {});
+        });
       }
     } else {
       vid.pause();
@@ -757,7 +762,10 @@ export function VideoScenePlayer({
             if (isActive) setCurrentTime(e.currentTarget.currentTime);
           }}
           onEnded={() => isActive && autoScroll && onEnded?.()}
-          onError={() => setVideoError(true)}
+          onError={() => {
+            setVideoError(true);
+            onMediaError?.();
+          }}
           className="w-full h-full object-cover"
         />
       ) : embedActive && validTikTokId ? (
@@ -929,11 +937,6 @@ export function VideoScenePlayer({
               </button>
             </div>
           </div>
-          {/* Thin progress indicator line */}
-          <div
-            className="hidden group-hover:block absolute bottom-0 left-0 h-0.5 bg-[#FE2C55]"
-            style={{ width: `${progressPct}%` }}
-          />
         </div>
       )}
     </div>

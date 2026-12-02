@@ -47,6 +47,8 @@ interface LeftSidebarProps {
   followedCreators: CreatorProfile[];
   searchQuery: string;
   onSearchChange: (q: string) => void;
+  onSearchSubmit?: (q: string) => void;
+  onRefreshForYou?: () => void;
   themeMode: ThemeMode;
   onThemeChange: (m: ThemeMode) => void;
   language: string;
@@ -68,6 +70,8 @@ export function LeftSidebar({
   followedCreators,
   searchQuery,
   onSearchChange,
+  onSearchSubmit,
+  onRefreshForYou,
   themeMode,
   onThemeChange,
   language,
@@ -111,7 +115,13 @@ export function LeftSidebar({
       label: 'For You',
       icon: <Home className="w-[22px] h-[22px]" />,
       active: activeRoute === 'foryou' && activeDrawer === 'none',
-      onClick: () => onNavigate('foryou'),
+      onClick: () => {
+        if (activeRoute === 'foryou' && activeDrawer === 'none') {
+          onRefreshForYou?.();
+        } else {
+          onNavigate('foryou');
+        }
+      },
     },
     {
       id: 'explore',
@@ -180,7 +190,15 @@ export function LeftSidebar({
 
       {/* Search Bar */}
       {!isCollapsed ? (
-        <div className="px-1 mb-4">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (searchQuery.trim()) {
+              onSearchSubmit?.(searchQuery.trim());
+            }
+          }}
+          className="px-1 mb-4"
+        >
           <div className="relative flex items-center">
             <Search className="w-4 h-4 text-zinc-400 absolute left-3 pointer-events-none" />
             <input
@@ -192,11 +210,20 @@ export function LeftSidebar({
                   onNavigate('explore');
                 }
               }}
-              placeholder="Search"
-              className="w-full h-10 pl-9 pr-3 rounded-full bg-zinc-100 dark:bg-zinc-900 text-sm text-zinc-900 dark:text-white placeholder:text-zinc-500 border border-transparent focus:border-zinc-300 dark:focus:border-zinc-700 focus:outline-none transition-colors"
+              placeholder="Search @ID or link"
+              className="w-full h-10 pl-9 pr-10 rounded-full bg-zinc-100 dark:bg-zinc-900 text-sm text-zinc-900 dark:text-white placeholder:text-zinc-500 border border-transparent focus:border-zinc-300 dark:focus:border-zinc-700 focus:outline-none transition-colors"
             />
+            {searchQuery.trim() && (
+              <button
+                type="submit"
+                aria-label="Open searched TikTok ID"
+                className="absolute right-1.5 w-7 h-7 rounded-full bg-[#FE2C55] hover:bg-[#e8254b] text-white flex items-center justify-center transition-colors"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            )}
           </div>
-        </div>
+        </form>
       ) : (
         <button
           type="button"

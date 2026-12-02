@@ -41,6 +41,8 @@ interface MobileNavProps {
   unreadMessages: number;
   searchQuery: string;
   onSearchChange: (q: string) => void;
+  onSearchSubmit?: (q: string) => void;
+  onRefreshForYou?: () => void;
   onOpenLinkModal: () => void;
 }
 
@@ -57,6 +59,8 @@ export function MobileNav({
   unreadMessages,
   searchQuery,
   onSearchChange,
+  onSearchSubmit,
+  onRefreshForYou,
   onOpenLinkModal,
 }: MobileNavProps) {
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -84,27 +88,44 @@ export function MobileNav({
         </button>
 
         {searchOpen ? (
-          <div className="flex-1 mx-2 flex items-center gap-2">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (searchQuery.trim()) {
+                onSearchSubmit?.(searchQuery.trim());
+                setSearchOpen(false);
+              }
+            }}
+            className="flex-1 mx-2 flex items-center gap-1.5"
+          >
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => {
                 onSearchChange(e.target.value);
-                if (activeRoute !== 'explore') onNavigate('explore');
+                if (activeRoute !== 'explore' && e.target.value.trim()) onNavigate('explore');
               }}
-              placeholder="Search videos & creators..."
+              placeholder="Search @ID or TikTok link..."
               autoFocus
-              className="w-full h-9 px-3 rounded-full bg-zinc-900/80 text-white text-sm border border-white/20 focus:outline-none"
+              className="w-full h-9 px-3 rounded-full bg-zinc-900/85 text-white text-sm border border-white/20 focus:outline-none focus:border-[#FE2C55]"
             />
+            {searchQuery.trim() && (
+              <button
+                type="submit"
+                className="h-9 px-3 rounded-full bg-[#FE2C55] text-white text-xs font-semibold shrink-0"
+              >
+                Open
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setSearchOpen(false)}
-              className="w-9 h-9 flex items-center justify-center"
+              className="w-9 h-9 flex items-center justify-center shrink-0"
               aria-label="Close search"
             >
               <X className="w-4 h-4" />
             </button>
-          </div>
+          </form>
         ) : (
           <div className="flex items-center gap-3 text-sm font-display font-bold">
             <button
@@ -129,7 +150,13 @@ export function MobileNav({
             </button>
             <button
               type="button"
-              onClick={() => onNavigate('foryou')}
+              onClick={() => {
+                if (activeRoute === 'foryou') {
+                  onRefreshForYou?.();
+                } else {
+                  onNavigate('foryou');
+                }
+              }}
               className={`px-1.5 py-1 whitespace-nowrap ${
                 activeRoute === 'foryou'
                   ? 'underline decoration-2 underline-offset-4 opacity-100'
@@ -161,7 +188,13 @@ export function MobileNav({
       >
         <button
           type="button"
-          onClick={() => onNavigate('foryou')}
+          onClick={() => {
+            if (activeRoute === 'foryou' && activeDrawer === 'none') {
+              onRefreshForYou?.();
+            } else {
+              onNavigate('foryou');
+            }
+          }}
           className={`flex flex-col items-center justify-center min-h-[44px] ${
             activeRoute === 'foryou' && activeDrawer === 'none'
               ? 'text-[#FE2C55]'

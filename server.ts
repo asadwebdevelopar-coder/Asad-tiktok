@@ -661,7 +661,16 @@ async function startServer() {
 
   const ALLOWED_FEED_REGIONS = new Set(['PK', 'US', 'GB', 'AE', 'IN', 'TR', 'SA', 'CA', 'DE', 'FR']);
   const liveFeedCache = new Map<string, { fetchedAt: number; videos: Record<string, unknown>[] }>();
-  const LIVE_FEED_TTL_MS = 8 * 60 * 1000;
+  const LIVE_FEED_TTL_MS = 90 * 1000;
+
+  const shuffleArray = <T,>(items: T[]): T[] => {
+    const arr = [...items];
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  };
 
   const extractTags = (title: string): string[] => {
     const matches = title.match(/#[a-zA-Z0-9_\u0600-\u06FF]+/g) || [];
@@ -672,9 +681,15 @@ async function startServer() {
   app.get('/api/tiktok/feed', async (req: Request, res: Response) => {
     const rawRegion = String(req.query.region || 'PK').toUpperCase();
     const region = ALLOWED_FEED_REGIONS.has(rawRegion) ? rawRegion : 'PK';
+    const forceFresh = String(req.query.fresh || '') === '1';
     const cached = liveFeedCache.get(region);
-    if (cached && Date.now() - cached.fetchedAt < LIVE_FEED_TTL_MS && cached.videos.length > 0) {
-      res.json({ region, videos: cached.videos });
+    if (
+      !forceFresh &&
+      cached &&
+      Date.now() - cached.fetchedAt < LIVE_FEED_TTL_MS &&
+      cached.videos.length > 0
+    ) {
+      res.json({ region, videos: shuffleArray(cached.videos) });
       return;
     }
 
@@ -776,12 +791,13 @@ async function startServer() {
         });
       }
 
-      if (videos.length > 0) {
-        liveFeedCache.set(region, { fetchedAt: Date.now(), videos });
+      const shuffled = shuffleArray(videos);
+      if (shuffled.length > 0) {
+        liveFeedCache.set(region, { fetchedAt: Date.now(), videos: shuffled });
       }
-      res.json({ region, videos });
+      res.json({ region, videos: shuffled });
     } catch {
-      res.json({ region, videos: cached?.videos || [] });
+      res.json({ region, videos: shuffleArray(cached?.videos || []) });
     }
   });
 

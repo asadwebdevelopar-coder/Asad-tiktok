@@ -139,3 +139,125 @@ export const OfflineIndicator: React.FC = () => {
     </div>
   );
 };
+
+const FIRST_VISIT_INSTALL_KEY = 'asad_tiktok_install_prompt_shown_v1';
+
+export const FirstVisitInstallPrompt: React.FC = () => {
+  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const [open, setOpen] = useState(false);
+
+  React.useEffect(() => {
+    if (isInstalled) return;
+    try {
+      if (localStorage.getItem(FIRST_VISIT_INSTALL_KEY) === '1') return;
+    } catch {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      try {
+        if (localStorage.getItem(FIRST_VISIT_INSTALL_KEY) !== '1') {
+          setOpen(true);
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [isInstalled]);
+
+  if (!open || isInstalled) return null;
+
+  const dismiss = () => {
+    try {
+      localStorage.setItem(FIRST_VISIT_INSTALL_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+    setOpen(false);
+  };
+
+  const handleInstallNow = async () => {
+    try {
+      localStorage.setItem(FIRST_VISIT_INSTALL_KEY, '1');
+    } catch {
+      // ignore
+    }
+    if (isInstallable) {
+      await install();
+      setOpen(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[75] flex items-end sm:items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
+      <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#1B1B1E] text-zinc-900 dark:text-white border border-zinc-200 dark:border-zinc-800 shadow-2xl p-5 space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <img
+              src="/asad-logo.png"
+              alt="Asad TikTok"
+              className="w-12 h-12 rounded-xl object-cover border border-zinc-200 dark:border-white/10 shrink-0"
+            />
+            <div>
+              <h3 className="font-display font-bold text-base leading-tight">Install Asad TikTok</h3>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                Mobile ya PC par full app ki tarah install karein.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={dismiss}
+            aria-label="Close install prompt"
+            className="w-8 h-8 rounded-full hover:bg-zinc-100 dark:hover:bg-white/10 flex items-center justify-center shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {!isInstallable && (
+          <div className="rounded-xl bg-zinc-100 dark:bg-zinc-900 p-3 text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
+            {isIOS ? (
+              <span>
+                Safari mein <Share className="w-3.5 h-3.5 inline mx-0.5" /> <strong>Share</strong> → <strong>Add to Home Screen</strong> par tap karein.
+              </span>
+            ) : (
+              <span>
+                Browser menu (⋮) → <strong>Install App</strong> / <strong>Add to Home screen</strong> dabayein.
+              </span>
+            )}
+          </div>
+        )}
+
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={dismiss}
+            className="flex-1 h-10 rounded-xl border border-zinc-300 dark:border-zinc-700 text-xs font-semibold hover:bg-zinc-100 dark:hover:bg-white/10"
+          >
+            Later
+          </button>
+          {isInstallable ? (
+            <button
+              type="button"
+              onClick={handleInstallNow}
+              className="flex-[1.6] h-10 rounded-xl bg-[#FE2C55] hover:bg-[#e8254b] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+            >
+              <Download className="w-4 h-4" />
+              <span>Install App (PC / Mobile)</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={dismiss}
+              className="flex-[1.6] h-10 rounded-xl bg-[#FE2C55] hover:bg-[#e8254b] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+            >
+              <Check className="w-4 h-4" />
+              <span>OK, Got it</span>
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
