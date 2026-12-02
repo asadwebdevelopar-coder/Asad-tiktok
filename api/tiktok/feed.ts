@@ -67,7 +67,7 @@ export async function GET(request: Request) {
 
   try {
     const res = await fetch(
-      `https://www.tikwm.com/api/feed/list?region=${encodeURIComponent(region)}&count=15`,
+      `https://www.tikwm.com/api/feed/list?region=${encodeURIComponent(region)}&count=20`,
       {
         method: 'GET',
         headers: {
@@ -92,6 +92,7 @@ export async function GET(request: Request) {
         origin_cover?: string;
         duration?: number;
         play?: string;
+        images?: string[];
         play_count?: number;
         digg_count?: number;
         comment_count?: number;
@@ -109,11 +110,22 @@ export async function GET(request: Request) {
     for (const item of items) {
       const videoId = typeof item?.video_id === 'string' ? item.video_id.trim() : '';
       const playUrl = sanitizeHttpsUrl(item?.play);
+      const durationSec = Number(item?.duration) || 0;
+      const isPhotoSlideshow = Array.isArray(item?.images) && item.images.length > 0;
       const handle = (item?.author?.unique_id || '')
         .replace(/[^a-zA-Z0-9_.]/g, '')
         .slice(0, 32);
 
-      if (!/^\d{8,25}$/.test(videoId) || !playUrl || !handle) continue;
+      if (
+        !/^\d{8,25}$/.test(videoId) ||
+        !playUrl ||
+        !handle ||
+        isPhotoSlideshow ||
+        durationSec <= 0 ||
+        playUrl.toLowerCase().includes('.mp3')
+      ) {
+        continue;
+      }
 
       const displayName = (item.author?.nickname || handle).trim().slice(0, 60);
       const initials =

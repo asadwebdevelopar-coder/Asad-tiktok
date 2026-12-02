@@ -160,11 +160,11 @@ export default function App() {
   // Server-verified TikTok OAuth Bearer token held in memory only
   const [tiktokSessionToken, setTiktokSessionToken] = useState<string | null>(null);
   const loadedRegionsRef = useRef<Set<string>>(new Set());
-  const loadingFeedRef = useRef<boolean>(false);
+  const loadingRegionsRef = useRef<Set<string>>(new Set());
 
   const loadLiveTikTokFeed = useCallback(async (region: string) => {
-    if (loadedRegionsRef.current.has(region) || loadingFeedRef.current) return;
-    loadingFeedRef.current = true;
+    if (loadedRegionsRef.current.has(region) || loadingRegionsRef.current.has(region)) return;
+    loadingRegionsRef.current.add(region);
     loadedRegionsRef.current.add(region);
     try {
       const res = await fetch(`/api/tiktok/feed?region=${encodeURIComponent(region)}`);
@@ -234,7 +234,7 @@ export default function App() {
     } catch {
       // ignore if offline or static preview
     } finally {
-      loadingFeedRef.current = false;
+      loadingRegionsRef.current.delete(region);
     }
   }, []);
 
@@ -323,10 +323,15 @@ export default function App() {
                 return { ...v, videoUrl: info.url };
               })
             );
-            const savedIds = new Set(rehydratedVideos.map((v) => v.id));
+            const cleanedSaved = rehydratedVideos.filter((v) => {
+              if (v.id.startsWith('tt-global-')) return false;
+              if (v.id.startsWith('tt-live-') && (!v.videoUrl || v.durationSec <= 0)) return false;
+              return true;
+            });
+            const savedIds = new Set(cleanedSaved.map((v) => v.id));
             const newPublicDefaults = DEFAULT_PUBLIC_VIDEOS.filter((v) => !savedIds.has(v.id));
             if (!cancelled) {
-              setVideos(prioritizeVideos([...rehydratedVideos, ...newPublicDefaults]));
+              setVideos(prioritizeVideos([...cleanedSaved, ...newPublicDefaults]));
             }
           }
         } else if (initialSession.loggedIn && initialSession.user.avatarBlobRef) {
@@ -395,6 +400,7 @@ export default function App() {
     void hydrate();
     void loadCommunityPosts();
     void loadLiveTikTokFeed('PK');
+    void loadLiveTikTokFeed('US');
     return () => {
       cancelled = true;
     };
@@ -942,6 +948,8 @@ export default function App() {
       durationSec: resolved.durationSec || 15,
       sceneTheme: 'neon_city',
       videoUrl: resolved.videoUrl,
+      audioUrl: resolved.audioUrl,
+      slideshowImages: resolved.slideshowImages,
       imageUrl: resolved.thumbnailUrl,
       tiktokVideoId: resolved.tiktokVideoId,
       tiktokShareUrl: resolved.shareUrl || resolved.profileUrl,

@@ -60,10 +60,15 @@ export async function POST(request: Request) {
       });
     }
 
-    const resolveDirectMp4 = async (): Promise<{
+    const resolveDirectMedia = async (): Promise<{
       videoUrl?: string;
+      audioUrl?: string;
+      slideshowImages?: string[];
       coverUrl?: string;
       authorAvatar?: string;
+      username?: string;
+      displayName?: string;
+      caption?: string;
       duration?: number;
     }> => {
       try {
@@ -75,19 +80,40 @@ export async function POST(request: Request) {
         if (!res.ok || !ct.includes('application/json')) return {};
         const j = (await res.json()) as {
           code?: number;
-          data?: { play?: string; cover?: string; duration?: number; author?: { avatar?: string } };
+          data?: {
+            title?: string;
+            play?: string;
+            cover?: string;
+            duration?: number;
+            images?: string[];
+            author?: { unique_id?: string; nickname?: string; avatar?: string };
+          };
         };
-        if (j?.code !== 0 || !j?.data?.play) return {};
-        const play = new URL(j.data.play);
-        if (play.protocol !== 'https:') return {};
+        if (j?.code !== 0 || !j?.data) return {};
+
+        const rawImages = Array.isArray(j.data.images)
+          ? j.data.images
+              .filter((img): img is string => typeof img === 'string' && img.startsWith('https://'))
+              .slice(0, 20)
+          : [];
+        const rawPlay =
+          j.data.play && j.data.play.startsWith('https://') ? j.data.play : undefined;
+        const dur = Number(j.data.duration) || 0;
+        const isSlideshow = rawImages.length > 0 && dur <= 0;
+
         return {
-          videoUrl: play.toString(),
-          coverUrl: j.data.cover && j.data.cover.startsWith('https://') ? j.data.cover : undefined,
+          videoUrl: !isSlideshow && dur > 0 ? rawPlay : undefined,
+          audioUrl: isSlideshow ? rawPlay : undefined,
+          slideshowImages: isSlideshow ? rawImages : undefined,
+          coverUrl: j.data.cover && j.data.cover.startsWith('https://') ? j.data.cover : rawImages[0],
           authorAvatar:
             j.data.author?.avatar && j.data.author.avatar.startsWith('https://')
               ? j.data.author.avatar
               : undefined,
-          duration: Number(j.data.duration) || undefined,
+          username: j.data.author?.unique_id?.replace(/[^a-zA-Z0-9_.]/g, '') || undefined,
+          displayName: j.data.author?.nickname || undefined,
+          caption: j.data.title || undefined,
+          duration: dur > 0 ? dur : isSlideshow ? Math.max(12, rawImages.length * 3) : undefined,
         };
       } catch {
         return {};
@@ -100,36 +126,42 @@ export async function POST(request: Request) {
           method: 'GET',
           signal: AbortSignal.timeout(4500),
         }),
-        resolveDirectMp4(),
+        resolveDirectMedia(),
       ]);
-      if (oembedRes.ok) {
-        const data = (await oembedRes.json()) as {
-          title?: string;
-          author_name?: string;
-          author_unique_id?: string;
-          author_url?: string;
-          thumbnail_url?: string;
-          embed_product_id?: string;
-        };
+      if (oembedRes.ok || directMedia.videoUrl || directMedia.slideshowImages?.length) {
+        const data = oembedRes.ok
+          ? ((await oembedRes.json()) as {
+              title?: string;
+              author_name?: string;
+              author_unique_id?: string;
+              author_url?: string;
+              thumbnail_url?: string;
+              embed_product_id?: string;
+            })
+          : {};
         const videoIdMatch = canonicalUrl.match(/\/video\/(\d{8,25})/);
         const tiktokVideoId =
           (data.embed_product_id && /^\d{8,25}$/.test(data.embed_product_id)
             ? data.embed_product_id
             : videoIdMatch?.[1]) || undefined;
         const cleanHandle = (
+          directMedia.username ||
           data.author_unique_id ||
           data.author_url?.match(/@([a-zA-Z0-9_.]+)/)?.[1] ||
+          parsed.pathname.match(/\/@([a-zA-Z0-9_.]+)/)?.[1] ||
           'tiktok_creator'
         ).replace(/^@+/, '');
 
         return Response.json({
           kind: 'video',
           username: cleanHandle,
-          displayName: data.author_name || cleanHandle,
+          displayName: directMedia.displayName || data.author_name || `@${cleanHandle}`,
           profileUrl: data.author_url || `https://www.tiktok.com/@${cleanHandle}`,
-          caption: data.title || 'TikTok Video',
+          caption: directMedia.caption || data.title || 'TikTok Video',
           thumbnailUrl: directMedia.coverUrl || data.thumbnail_url || undefined,
           videoUrl: directMedia.videoUrl,
+          audioUrl: directMedia.audioUrl,
+          slideshowImages: directMedia.slideshowImages,
           authorAvatarImage: directMedia.authorAvatar,
           durationSec: directMedia.duration,
           tiktokVideoId,

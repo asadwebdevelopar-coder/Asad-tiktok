@@ -885,6 +885,8 @@ export function ProfileView({
                   sceneTheme={modalVideo.sceneTheme}
                   videoUrl={modalVideo.videoUrl}
                   imageUrl={modalVideo.imageUrl}
+                  audioUrl={modalVideo.audioUrl}
+                  slideshowImages={modalVideo.slideshowImages}
                   durationSec={modalVideo.durationSec}
                   isActive={true}
                   isMuted={isMuted}

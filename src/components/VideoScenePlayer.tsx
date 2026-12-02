@@ -6,6 +6,8 @@ import {
   VolumeX,
   Heart,
   RefreshCw,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { SceneTheme } from '../types/app';
 import { formatDuration } from './CommonUI';
@@ -360,6 +362,8 @@ export function VideoScenePlayer({
   sceneTheme,
   videoUrl,
   imageUrl,
+  audioUrl,
+  slideshowImages,
   durationSec,
   isActive,
   isMuted,
@@ -375,6 +379,8 @@ export function VideoScenePlayer({
   sceneTheme: SceneTheme;
   videoUrl?: string;
   imageUrl?: string;
+  audioUrl?: string;
+  slideshowImages?: string[];
   durationSec: number;
   isActive: boolean;
   isMuted: boolean;
@@ -389,11 +395,13 @@ export function VideoScenePlayer({
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [isPlaying, setIsPlaying] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
   const [realDuration, setRealDuration] = useState<number | null>(null);
   const [videoError, setVideoError] = useState(false);
+  const [slideIndex, setSlideIndex] = useState(0);
   const [embedActive, setEmbedActive] = useState(Boolean(isActive && tiktokVideoId));
   const [iframeLoaded, setIframeLoaded] = useState(false);
   const [playerReady, setPlayerReady] = useState(false);
@@ -406,8 +414,9 @@ export function VideoScenePlayer({
   const validTikTokId =
     tiktokVideoId && /^\d{8,25}$/.test(tiktokVideoId) ? tiktokVideoId : undefined;
 
-  const hasValidVideo = Boolean(videoUrl) && !videoError;
-  const isTikTokEmbed = !hasValidVideo && Boolean(validTikTokId);
+  const hasSlideshow = Array.isArray(slideshowImages) && slideshowImages.length > 0;
+  const hasValidVideo = !hasSlideshow && Boolean(videoUrl) && !videoError;
+  const isTikTokEmbed = !hasValidVideo && !hasSlideshow && Boolean(validTikTokId);
   const effectiveDuration = realDuration && realDuration > 0 ? realDuration : durationSec || 15;
 
   const sendTikTokCommand = (type: string, value?: number) => {
@@ -428,6 +437,7 @@ export function VideoScenePlayer({
   useEffect(() => {
     setRealDuration(null);
     setVideoError(false);
+    setSlideIndex(0);
     setIframeLoaded(false);
     setPlayerReady(false);
     setEmbedTimedOut(false);
@@ -438,6 +448,7 @@ export function VideoScenePlayer({
     setIsPlaying(isActive);
     if (!isActive) {
       setCurrentTime(0);
+      setSlideIndex(0);
       setEmbedActive(false);
       setIframeLoaded(false);
       setPlayerReady(false);
@@ -554,9 +565,43 @@ export function VideoScenePlayer({
     }
   }, [hasValidVideo, isActive, isPlaying, isMuted, speed, videoUrl]);
 
-  // Handle procedural 60fps canvas animation when no active videoUrl/imageUrl/TikTok embed
+  // Handle photo slideshow auto-advance & synced audio playback
   useEffect(() => {
-    if (hasValidVideo || imageUrl || isTikTokEmbed) return;
+    if (!hasSlideshow || !slideshowImages) return;
+    const aud = audioRef.current;
+    if (aud) {
+      if (isActive && isPlaying) {
+        aud.muted = isMuted;
+        aud.play().catch(() => {});
+      } else {
+        aud.pause();
+        if (!isActive) {
+          aud.muted = true;
+          try {
+            aud.currentTime = 0;
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+    if (!isActive || !isPlaying || slideshowImages.length <= 1) return;
+    const interval = window.setInterval(() => {
+      setSlideIndex((prev) => {
+        const next = prev + 1;
+        if (next >= slideshowImages.length) {
+          if (autoScroll && onEnded) onEnded();
+          return 0;
+        }
+        return next;
+      });
+    }, Math.round(3000 / speed));
+    return () => window.clearInterval(interval);
+  }, [hasSlideshow, slideshowImages, isActive, isPlaying, isMuted, speed, autoScroll, onEnded]);
+
+  // Handle procedural 60fps canvas animation when no active videoUrl/imageUrl/slideshow/TikTok embed
+  useEffect(() => {
+    if (hasValidVideo || hasSlideshow || imageUrl || isTikTokEmbed) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -594,7 +639,7 @@ export function VideoScenePlayer({
 
     rafId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(rafId);
-  }, [hasValidVideo, imageUrl, isTikTokEmbed, isActive, isPlaying, speed, durationSec, sceneTheme, autoScroll, onEnded]);
+  }, [hasValidVideo, hasSlideshow, imageUrl, isTikTokEmbed, isActive, isPlaying, speed, durationSec, sceneTheme, autoScroll, onEnded]);
 
   const handleStageTap = (e: React.MouseEvent<HTMLDivElement>) => {
     const now = Date.now();
@@ -639,7 +684,57 @@ export function VideoScenePlayer({
       className="relative w-full h-full bg-zinc-950 overflow-hidden select-none cursor-pointer group"
       onClick={handleStageTap}
     >
-      {hasValidVideo ? (
+      {hasSlideshow && slideshowImages ? (
+        <div className="relative w-full h-full bg-black overflow-hidden">
+          {audioUrl && (
+            <audio ref={audioRef} src={audioUrl} loop muted={!isActive || isMuted} />
+          )}
+          <img
+            src={slideshowImages[slideIndex % slideshowImages.length]}
+            alt={`Slide ${slideIndex + 1}`}
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover transition-opacity duration-300"
+          />
+          {slideshowImages.length > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSlideIndex((i) => (i - 1 + slideshowImages.length) % slideshowImages.length);
+                }}
+                aria-label="Previous slide"
+                className="absolute left-2.5 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-black/50 hover:bg-black/75 text-white flex items-center justify-center backdrop-blur-xs"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSlideIndex((i) => (i + 1) % slideshowImages.length);
+                }}
+                aria-label="Next slide"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-black/50 hover:bg-black/75 text-white flex items-center justify-center backdrop-blur-xs"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+              <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-xs">
+                {slideshowImages.map((_, idx) => (
+                  <span
+                    key={idx}
+                    className={`h-1.5 rounded-full transition-all ${
+                      idx === slideIndex % slideshowImages.length
+                        ? 'w-4 bg-[#FE2C55]'
+                        : 'w-1.5 bg-white/45'
+                    }`}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      ) : hasValidVideo ? (
         <video
           ref={videoRef}
           src={videoUrl}
@@ -670,7 +765,7 @@ export function VideoScenePlayer({
           <iframe
             ref={iframeRef}
             key={`${validTikTokId}-${embedAttempt}`}
-            src={`https://www.tiktok.com/player/v1/${validTikTokId}?embed_from=oembed&autoplay=1&muted=${isMuted ? 1 : 0}&controls=0&music_info=0&description=0&rel=0`}
+            src={`https://www.tiktok.com/player/v1/${validTikTokId}?embed_from=oembed&autoplay=1&muted=1&loop=1&controls=0&music_info=0&description=0&rel=0`}
             title="Asad TikTok video player"
             sandbox="allow-scripts allow-same-origin allow-presentation"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"

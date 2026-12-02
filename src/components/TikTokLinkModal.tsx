@@ -26,6 +26,8 @@ export interface ResolvedTikTokResult {
   tiktokVideoId?: string;
   shareUrl?: string;
   videoUrl?: string;
+  audioUrl?: string;
+  slideshowImages?: string[];
   authorAvatarImage?: string;
   durationSec?: number;
 }

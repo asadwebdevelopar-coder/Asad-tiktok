@@ -99,6 +99,8 @@ export interface VideoPost {
   sceneTheme: SceneTheme;
   videoUrl?: string;
   imageUrl?: string;
+  audioUrl?: string;
+  slideshowImages?: string[];
   blobRef?: string;
   mediaKind?: 'video' | 'image';
   tiktokVideoId?: string;

@@ -272,6 +272,8 @@ export function ForYouFeed({
                     sceneTheme={video.sceneTheme}
                     videoUrl={video.videoUrl}
                     imageUrl={video.imageUrl}
+                    audioUrl={video.audioUrl}
+                    slideshowImages={video.slideshowImages}
                     durationSec={video.durationSec}
                     isActive={isCurrent}
                     isMuted={isMuted}
