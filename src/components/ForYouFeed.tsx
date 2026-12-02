@@ -52,6 +52,7 @@ interface ForYouFeedProps {
   onShareVideo: (videoId: string) => void;
   onShareToRecipient?: (recipient: ShareRecipient, video: VideoPost, note: string) => void;
   onOpenAuthorProfile?: (authorId: string) => void;
+  onLoadMore?: () => void;
 }
 
 export function ForYouFeed({
@@ -66,6 +67,7 @@ export function ForYouFeed({
   onAddComment,
   onShareVideo,
   onShareToRecipient,
+  onLoadMore,
 }: ForYouFeedProps) {
   const safeInitial = Math.max(0, Math.min(Math.max(0, videos.length - 1), initialIndex));
   const [activeIndex, setActiveIndex] = useState(safeInitial);
@@ -122,6 +124,13 @@ export function ForYouFeed({
       }
     }
   }, [videos.length]);
+
+  // Automatically fetch more regional TikTok videos when scrolling near the end
+  useEffect(() => {
+    if (onLoadMore && videos.length > 0 && activeIndex >= videos.length - 3) {
+      onLoadMore();
+    }
+  }, [activeIndex, videos.length, onLoadMore]);
 
   const scrollToIndex = (nextIdx: number) => {
     const container = containerRef.current;
@@ -700,6 +709,7 @@ function ActionRail({
         <UserAvatar
           initials={video.authorInitials}
           gradient={video.authorAvatarBg}
+          imageUrl={video.authorAvatarImage}
           size="md"
         />
         <button

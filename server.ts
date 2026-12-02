@@ -659,6 +659,120 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  const ALLOWED_FEED_REGIONS = new Set(['PK', 'US', 'GB', 'AE', 'IN', 'TR', 'SA', 'CA', 'DE', 'FR']);
+  const liveFeedCache = new Map<string, { fetchedAt: number; videos: Record<string, unknown>[] }>();
+  const LIVE_FEED_TTL_MS = 8 * 60 * 1000;
+
+  const extractTags = (title: string): string[] => {
+    const matches = title.match(/#[a-zA-Z0-9_\u0600-\u06FF]+/g) || [];
+    const tags = matches.map((m) => m.slice(1)).filter(Boolean).slice(0, 6);
+    return tags.length > 0 ? tags : ['tiktok', 'fyp', 'viral'];
+  };
+
+  app.get('/api/tiktok/feed', async (req: Request, res: Response) => {
+    const rawRegion = String(req.query.region || 'PK').toUpperCase();
+    const region = ALLOWED_FEED_REGIONS.has(rawRegion) ? rawRegion : 'PK';
+    const cached = liveFeedCache.get(region);
+    if (cached && Date.now() - cached.fetchedAt < LIVE_FEED_TTL_MS && cached.videos.length > 0) {
+      res.json({ region, videos: cached.videos });
+      return;
+    }
+
+    try {
+      const feedRes = await fetch(
+        `https://www.tikwm.com/api/feed/list?region=${encodeURIComponent(region)}&count=15`,
+        {
+          method: 'GET',
+          headers: {
+            Accept: 'application/json',
+            'User-Agent': 'Mozilla/5.0 (compatible; AsadTikTok/1.0)',
+          },
+          signal: AbortSignal.timeout(6500),
+        }
+      );
+      const ct = feedRes.headers.get('content-type') || '';
+      if (!feedRes.ok || !ct.includes('application/json')) {
+        res.json({ region, videos: cached?.videos || [] });
+        return;
+      }
+
+      const json = (await feedRes.json()) as {
+        data?: Array<{
+          video_id?: string;
+          title?: string;
+          cover?: string;
+          origin_cover?: string;
+          duration?: number;
+          play?: string;
+          play_count?: number;
+          digg_count?: number;
+          comment_count?: number;
+          share_count?: number;
+          collect_count?: number;
+          create_time?: number;
+          music_info?: { title?: string };
+          author?: { unique_id?: string; nickname?: string; avatar?: string };
+        }>;
+      };
+
+      const items = Array.isArray(json?.data) ? json.data : [];
+      const videos: Record<string, unknown>[] = [];
+      for (const item of items) {
+        const videoId = typeof item?.video_id === 'string' ? item.video_id.trim() : '';
+        const playUrl = sanitizeHttpsUrl(item?.play);
+        const handle = (item?.author?.unique_id || '')
+          .replace(/[^a-zA-Z0-9_.]/g, '')
+          .slice(0, 32);
+        if (!/^\d{8,25}$/.test(videoId) || !playUrl || !handle) continue;
+
+        const displayName = (item.author?.nickname || handle).trim().slice(0, 60);
+        const initials =
+          displayName
+            .split(/\s+/)
+            .slice(0, 2)
+            .map((w) => w[0]?.toUpperCase() || '')
+            .join('') || handle.slice(0, 2).toUpperCase();
+        const caption = (item.title || `Trending on TikTok by @${handle}`).trim().slice(0, 280);
+        const musicTitle = item.music_info?.title?.trim() || `Original Sound - ${displayName}`;
+
+        videos.push({
+          id: `tt-live-${videoId}`,
+          authorId: `tt-handle-${handle.toLowerCase()}`,
+          authorUsername: handle,
+          authorName: displayName,
+          authorAvatarBg: 'from-[#25F4EE] via-zinc-900 to-[#FE2C55]',
+          authorInitials: initials,
+          authorAvatarImage: sanitizeHttpsUrl(item.author?.avatar),
+          authorVerified: false,
+          caption,
+          hashtags: extractTags(caption),
+          musicTitle: musicTitle.slice(0, 90),
+          category: 'Daily Life',
+          durationSec: Math.max(5, Math.min(180, Math.round(Number(item.duration) || 15))),
+          sceneTheme: 'neon_city',
+          videoUrl: playUrl,
+          imageUrl: sanitizeHttpsUrl(item.cover) || sanitizeHttpsUrl(item.origin_cover),
+          tiktokVideoId: videoId,
+          tiktokShareUrl: `https://www.tiktok.com/@${handle}/video/${videoId}`,
+          views: Math.max(1, Number(item.play_count) || 1000),
+          likes: Math.max(0, Number(item.digg_count) || 100),
+          commentsCount: Math.max(0, Number(item.comment_count) || 10),
+          bookmarks: Math.max(0, Number(item.collect_count) || 12),
+          shares: Math.max(0, Number(item.share_count) || 8),
+          createdAt: `TikTok ${region}`,
+          createdTimestamp: (Number(item.create_time) || Math.floor(Date.now() / 1000)) * 1000,
+        });
+      }
+
+      if (videos.length > 0) {
+        liveFeedCache.set(region, { fetchedAt: Date.now(), videos });
+      }
+      res.json({ region, videos });
+    } catch {
+      res.json({ region, videos: cached?.videos || [] });
+    }
+  });
+
   app.post('/api/tiktok/resolve', async (req: Request, res: Response) => {
     const rawInput = typeof req.body?.input === 'string' ? req.body.input.trim() : '';
     if (!rawInput || rawInput.length > 500) {
@@ -702,12 +816,46 @@ async function startServer() {
         return;
       }
 
-      // Otherwise resolve via TikTok's official public oEmbed endpoint
+      const resolveDirectMp4 = async (): Promise<{
+        videoUrl?: string;
+        coverUrl?: string;
+        authorAvatar?: string;
+        duration?: number;
+      }> => {
+        try {
+          const mediaRes = await fetch(
+            `https://www.tikwm.com/api/?url=${encodeURIComponent(canonicalUrl)}`,
+            { method: 'GET', signal: AbortSignal.timeout(3500) }
+          );
+          const ct = mediaRes.headers.get('content-type') || '';
+          if (!mediaRes.ok || !ct.includes('application/json')) return {};
+          const j = (await mediaRes.json()) as {
+            code?: number;
+            data?: { play?: string; cover?: string; duration?: number; author?: { avatar?: string } };
+          };
+          if (j?.code !== 0 || !j?.data?.play) return {};
+          const playUrl = sanitizeHttpsUrl(j.data.play);
+          if (!playUrl) return {};
+          return {
+            videoUrl: playUrl,
+            coverUrl: sanitizeHttpsUrl(j.data.cover),
+            authorAvatar: sanitizeHttpsUrl(j.data.author?.avatar),
+            duration: Number(j.data.duration) || undefined,
+          };
+        } catch {
+          return {};
+        }
+      };
+
+      // Otherwise resolve via TikTok's official public oEmbed endpoint + direct MP4 lookup
       try {
-        const oembedRes = await fetch(
-          `https://www.tiktok.com/oembed?url=${encodeURIComponent(canonicalUrl)}`,
-          { method: 'GET' }
-        );
+        const [oembedRes, directMedia] = await Promise.all([
+          fetch(`https://www.tiktok.com/oembed?url=${encodeURIComponent(canonicalUrl)}`, {
+            method: 'GET',
+            signal: AbortSignal.timeout(4500),
+          }),
+          resolveDirectMp4(),
+        ]);
         if (oembedRes.ok) {
           const data = (await oembedRes.json()) as {
             title?: string;
@@ -734,7 +882,10 @@ async function startServer() {
             displayName: data.author_name || cleanHandle,
             profileUrl: data.author_url || `https://www.tiktok.com/@${cleanHandle}`,
             caption: data.title || 'TikTok Video',
-            thumbnailUrl: data.thumbnail_url || undefined,
+            thumbnailUrl: directMedia.coverUrl || data.thumbnail_url || undefined,
+            videoUrl: directMedia.videoUrl,
+            authorAvatarImage: directMedia.authorAvatar,
+            durationSec: directMedia.duration,
             tiktokVideoId,
             shareUrl: canonicalUrl,
           });

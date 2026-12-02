@@ -18,6 +18,7 @@ interface ExploreViewProps {
   onAddComment: (videoId: string, text: string) => void;
   onShareVideo: (videoId: string) => void;
   onQuickImportTikTok?: (input: string) => Promise<void>;
+  onLoadMore?: () => void;
 }
 
 export function ExploreView({
@@ -32,6 +33,7 @@ export function ExploreView({
   onAddComment,
   onShareVideo,
   onQuickImportTikTok,
+  onLoadMore,
 }: ExploreViewProps) {
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [playerStartIndex, setPlayerStartIndex] = useState<number | null>(null);
@@ -204,6 +206,7 @@ export function ExploreView({
                     <UserAvatar
                       initials={video.authorInitials}
                       gradient={video.authorAvatarBg}
+                      imageUrl={video.authorAvatarImage}
                       size="xs"
                     />
                     <span className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
@@ -238,6 +241,7 @@ export function ExploreView({
             onToggleFollow={onToggleFollow}
             onAddComment={onAddComment}
             onShareVideo={onShareVideo}
+            onLoadMore={onLoadMore}
           />
         </div>
       )}

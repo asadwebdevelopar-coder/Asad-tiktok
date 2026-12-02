@@ -25,6 +25,9 @@ export interface ResolvedTikTokResult {
   thumbnailUrl?: string;
   tiktokVideoId?: string;
   shareUrl?: string;
+  videoUrl?: string;
+  authorAvatarImage?: string;
+  durationSec?: number;
 }
 
 interface TikTokLinkModalProps {

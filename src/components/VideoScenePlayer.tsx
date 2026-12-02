@@ -643,6 +643,7 @@ export function VideoScenePlayer({
         <video
           ref={videoRef}
           src={videoUrl}
+          poster={imageUrl}
           preload="auto"
           playsInline
           muted={!isActive || isMuted}

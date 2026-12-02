@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { X } from 'lucide-react';
 import {
   INITIAL_CREATORS,
@@ -87,13 +87,39 @@ function loadInitialConversations(loggedIn: boolean): ChatConversation[] {
   return [];
 }
 
-const DEFAULT_PUBLIC_VIDEOS: VideoPost[] = INITIAL_VIDEOS.filter((v) => v.authorId !== 'me').map(
-  (v) => ({
+const TIKTOK_FEED_REGIONS = ['PK', 'US', 'GB', 'AE', 'TR', 'SA', 'CA', 'DE', 'FR'] as const;
+
+function getVideoPriority(v: VideoPost): number {
+  if (/^v\d{1,2}$/.test(v.id)) return 3; // Built-in sample scenes go after real TikTok & user videos
+  if (v.id.startsWith('tt-global-')) return 2; // Curated worldwide TikTok embeds
+  if (v.id.startsWith('tt-live-')) return 1; // Live trending TikTok MP4 feeds
+  return 0; // User uploaded/imported/community posts first
+}
+
+function prioritizeVideos(list: VideoPost[]): VideoPost[] {
+  const seen = new Set<string>();
+  const deduped: VideoPost[] = [];
+  for (const item of list) {
+    if (!item?.id || seen.has(item.id)) continue;
+    seen.add(item.id);
+    deduped.push(item);
+  }
+  return deduped.sort((a, b) => {
+    const pa = getVideoPriority(a);
+    const pb = getVideoPriority(b);
+    if (pa !== pb) return pa - pb;
+    if (pa === 1) return 0; // Keep trending order from live regional feed
+    return (b.createdTimestamp || 0) - (a.createdTimestamp || 0);
+  });
+}
+
+const DEFAULT_PUBLIC_VIDEOS: VideoPost[] = prioritizeVideos(
+  INITIAL_VIDEOS.filter((v) => v.authorId !== 'me').map((v) => ({
     ...v,
     isFollowingAuthor: false,
     isLiked: false,
     isBookmarked: false,
-  })
+  }))
 );
 
 export default function App() {
@@ -133,6 +159,91 @@ export default function App() {
   );
   // Server-verified TikTok OAuth Bearer token held in memory only
   const [tiktokSessionToken, setTiktokSessionToken] = useState<string | null>(null);
+  const loadedRegionsRef = useRef<Set<string>>(new Set());
+  const loadingFeedRef = useRef<boolean>(false);
+
+  const loadLiveTikTokFeed = useCallback(async (region: string) => {
+    if (loadedRegionsRef.current.has(region) || loadingFeedRef.current) return;
+    loadingFeedRef.current = true;
+    loadedRegionsRef.current.add(region);
+    try {
+      const res = await fetch(`/api/tiktok/feed?region=${encodeURIComponent(region)}`);
+      const ct = res.headers.get('content-type') || '';
+      if (!res.ok || !ct.includes('application/json')) return;
+      const data = (await res.json()) as { videos?: Partial<VideoPost>[] };
+      if (!Array.isArray(data.videos) || data.videos.length === 0) return;
+
+      const normalized: VideoPost[] = data.videos
+        .filter((item) => item && item.id && item.videoUrl && item.authorUsername)
+        .map((item) => ({
+          id: String(item.id),
+          authorId: String(item.authorId || `tt-handle-${String(item.authorUsername).toLowerCase()}`),
+          authorUsername: String(item.authorUsername),
+          authorName: String(item.authorName || item.authorUsername),
+          authorAvatarBg: String(item.authorAvatarBg || 'from-[#25F4EE] via-zinc-900 to-[#FE2C55]'),
+          authorInitials: String(item.authorInitials || 'TT'),
+          authorAvatarImage:
+            typeof item.authorAvatarImage === 'string' ? item.authorAvatarImage : undefined,
+          authorVerified: Boolean(item.authorVerified),
+          caption: String(item.caption || 'Trending on TikTok'),
+          hashtags: Array.isArray(item.hashtags) ? item.hashtags : ['tiktok', 'fyp'],
+          musicTitle: String(item.musicTitle || 'Original Sound'),
+          category: String(item.category || 'Daily Life'),
+          durationSec: Number(item.durationSec) || 15,
+          sceneTheme: 'neon_city',
+          videoUrl: String(item.videoUrl),
+          imageUrl: typeof item.imageUrl === 'string' ? item.imageUrl : undefined,
+          tiktokVideoId: typeof item.tiktokVideoId === 'string' ? item.tiktokVideoId : undefined,
+          tiktokShareUrl: typeof item.tiktokShareUrl === 'string' ? item.tiktokShareUrl : undefined,
+          views: Number(item.views) || 1000,
+          likes: Number(item.likes) || 100,
+          commentsCount: Number(item.commentsCount) || 10,
+          bookmarks: Number(item.bookmarks) || 10,
+          shares: Number(item.shares) || 5,
+          isLiked: false,
+          isBookmarked: false,
+          isFollowingAuthor: false,
+          privacy: 'Everyone',
+          createdAt: String(item.createdAt || `TikTok ${region}`),
+          createdTimestamp: Number(item.createdTimestamp) || Date.now(),
+          comments: [],
+        }));
+
+      if (normalized.length === 0) return;
+
+      setVideos((prev) => {
+        const freshById = new Map(normalized.map((v) => [v.id, v]));
+        const updatedExisting = prev.map((existing) => {
+          const fresh = freshById.get(existing.id);
+          if (!fresh) return existing;
+          freshById.delete(existing.id);
+          return {
+            ...existing,
+            videoUrl: fresh.videoUrl,
+            imageUrl: fresh.imageUrl || existing.imageUrl,
+            authorAvatarImage: fresh.authorAvatarImage || existing.authorAvatarImage,
+            likes: fresh.likes,
+            views: fresh.views,
+            commentsCount: fresh.commentsCount,
+            shares: fresh.shares,
+          };
+        });
+        const brandNew = Array.from(freshById.values());
+        return prioritizeVideos([...updatedExisting, ...brandNew]);
+      });
+    } catch {
+      // ignore if offline or static preview
+    } finally {
+      loadingFeedRef.current = false;
+    }
+  }, []);
+
+  const handleLoadMoreTikToks = useCallback(() => {
+    const nextRegion = TIKTOK_FEED_REGIONS.find((r) => !loadedRegionsRef.current.has(r));
+    if (nextRegion) {
+      void loadLiveTikTokFeed(nextRegion);
+    }
+  }, [loadLiveTikTokFeed]);
 
   // Hydrate persisted app state + uploaded video/photo/avatar blobs from IndexedDB on boot
   useEffect(() => {
@@ -215,7 +326,7 @@ export default function App() {
             const savedIds = new Set(rehydratedVideos.map((v) => v.id));
             const newPublicDefaults = DEFAULT_PUBLIC_VIDEOS.filter((v) => !savedIds.has(v.id));
             if (!cancelled) {
-              setVideos([...rehydratedVideos, ...newPublicDefaults]);
+              setVideos(prioritizeVideos([...rehydratedVideos, ...newPublicDefaults]));
             }
           }
         } else if (initialSession.loggedIn && initialSession.user.avatarBlobRef) {
@@ -283,10 +394,11 @@ export default function App() {
     void requestDurableStorage();
     void hydrate();
     void loadCommunityPosts();
+    void loadLiveTikTokFeed('PK');
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [loadLiveTikTokFeed]);
 
   // Sync Tailwind dark class on <html>
   useEffect(() => {
@@ -822,12 +934,14 @@ export default function App() {
       authorName: resolved.displayName || cleanHandle,
       authorAvatarBg: 'from-[#25F4EE] via-zinc-900 to-[#FE2C55]',
       authorInitials: cleanHandle.slice(0, 2).toUpperCase() || 'TT',
+      authorAvatarImage: resolved.authorAvatarImage,
       caption: resolved.caption || `TikTok video from @${cleanHandle}`,
       hashtags: ['tiktok'],
       musicTitle: `Original Sound - ${resolved.displayName || cleanHandle}`,
       category: 'Daily Life',
-      durationSec: 15,
+      durationSec: resolved.durationSec || 15,
       sceneTheme: 'neon_city',
+      videoUrl: resolved.videoUrl,
       imageUrl: resolved.thumbnailUrl,
       tiktokVideoId: resolved.tiktokVideoId,
       tiktokShareUrl: resolved.shareUrl || resolved.profileUrl,
@@ -1107,6 +1221,7 @@ export default function App() {
             onAddComment={handleAddComment}
             onShareVideo={handleShareVideo}
             onShareToRecipient={handleShareToRecipient}
+            onLoadMore={handleLoadMoreTikToks}
           />
         )}
 
@@ -1138,6 +1253,7 @@ export default function App() {
             onAddComment={handleAddComment}
             onShareVideo={handleShareVideo}
             onQuickImportTikTok={handleQuickImportTikTokFromExplore}
+            onLoadMore={handleLoadMoreTikToks}
           />
         )}
 

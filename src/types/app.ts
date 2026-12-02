@@ -89,6 +89,7 @@ export interface VideoPost {
   authorName: string;
   authorAvatarBg: string;
   authorInitials: string;
+  authorAvatarImage?: string;
   authorVerified?: boolean;
   caption: string;
   hashtags: string[];

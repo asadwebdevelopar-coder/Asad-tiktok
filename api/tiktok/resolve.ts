@@ -60,11 +60,48 @@ export async function POST(request: Request) {
       });
     }
 
+    const resolveDirectMp4 = async (): Promise<{
+      videoUrl?: string;
+      coverUrl?: string;
+      authorAvatar?: string;
+      duration?: number;
+    }> => {
+      try {
+        const res = await fetch(
+          `https://www.tikwm.com/api/?url=${encodeURIComponent(canonicalUrl)}`,
+          { method: 'GET', signal: AbortSignal.timeout(3500) }
+        );
+        const ct = res.headers.get('content-type') || '';
+        if (!res.ok || !ct.includes('application/json')) return {};
+        const j = (await res.json()) as {
+          code?: number;
+          data?: { play?: string; cover?: string; duration?: number; author?: { avatar?: string } };
+        };
+        if (j?.code !== 0 || !j?.data?.play) return {};
+        const play = new URL(j.data.play);
+        if (play.protocol !== 'https:') return {};
+        return {
+          videoUrl: play.toString(),
+          coverUrl: j.data.cover && j.data.cover.startsWith('https://') ? j.data.cover : undefined,
+          authorAvatar:
+            j.data.author?.avatar && j.data.author.avatar.startsWith('https://')
+              ? j.data.author.avatar
+              : undefined,
+          duration: Number(j.data.duration) || undefined,
+        };
+      } catch {
+        return {};
+      }
+    };
+
     try {
-      const oembedRes = await fetch(
-        `https://www.tiktok.com/oembed?url=${encodeURIComponent(canonicalUrl)}`,
-        { method: 'GET' }
-      );
+      const [oembedRes, directMedia] = await Promise.all([
+        fetch(`https://www.tiktok.com/oembed?url=${encodeURIComponent(canonicalUrl)}`, {
+          method: 'GET',
+          signal: AbortSignal.timeout(4500),
+        }),
+        resolveDirectMp4(),
+      ]);
       if (oembedRes.ok) {
         const data = (await oembedRes.json()) as {
           title?: string;
@@ -91,7 +128,10 @@ export async function POST(request: Request) {
           displayName: data.author_name || cleanHandle,
           profileUrl: data.author_url || `https://www.tiktok.com/@${cleanHandle}`,
           caption: data.title || 'TikTok Video',
-          thumbnailUrl: data.thumbnail_url || undefined,
+          thumbnailUrl: directMedia.coverUrl || data.thumbnail_url || undefined,
+          videoUrl: directMedia.videoUrl,
+          authorAvatarImage: directMedia.authorAvatar,
+          durationSec: directMedia.duration,
           tiktokVideoId,
           shareUrl: canonicalUrl,
         });
